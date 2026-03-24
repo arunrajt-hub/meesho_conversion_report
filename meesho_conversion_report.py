@@ -664,8 +664,9 @@ def _conversion_whatsapp_merged_ranges(ws, title: str) -> list[str] | None:
     rh, lr = header_row_1based, last_row_1based
     left = f"A{rh}:A{lr}"
     right = f"{sl}{rh}:{el}{lr}"
-    n_date_cols = end_col - start_date_col  # includes Average
-    print(f"    {title}: merged {left} + {right} ({n_date_cols} cols: last 7 days + Average)")
+    n_right_cols = end_col - start_date_col + 1
+    print(f"    {title}: merged {left} + {right} ({n_right_cols} cols: last 7 days + Average)")
+
     return [left, right]
 
 
