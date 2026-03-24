@@ -22,13 +22,6 @@ from datetime import date
 from pathlib import Path
 
 try:
-    from dotenv import load_dotenv
-
-    load_dotenv()
-except ImportError:
-    pass
-
-try:
     import pandas as pd
 except ImportError:
     print("Install: pip install pandas openpyxl")
@@ -602,6 +595,80 @@ def push_to_sheet(
     return True
 
 
+def _col_index_to_letter(n: int) -> str:
+    """1-based column index to Excel letter (1=A, 27=AA)."""
+    if n < 1:
+        return "A"
+    s = ""
+    while n > 0:
+        n, r = divmod(n - 1, 26)
+        s = chr(65 + r) + s
+    return s
+
+
+def _find_last_row_conversion_block(all_vals: list, title_row_0: int) -> int:
+    """
+    Last 0-based row index for a Conversion block (header + data rows including Total/Average row).
+    title_row_0: 0-based row where col A is the section title (e.g. Conversion (All)).
+    """
+    header_row_0 = title_row_0 + 1
+    j = header_row_0 + 1
+    last = header_row_0
+    while j < len(all_vals):
+        r = all_vals[j]
+        if not r or not str(r[0]).strip():
+            break
+        t0 = str(r[0]).strip()
+        if t0 in ("Conversion (All)", "Conversion (COD)", "FAD") and j > header_row_0:
+            return j - 1
+        last = j
+        j += 1
+    return last
+
+
+def _conversion_whatsapp_merged_ranges(ws, title: str) -> list[str] | None:
+    """
+    Build [A:Location, start:end] ranges for WhatsApp: column A + last 7 day columns + Average.
+    Ranges use the same rows for header through last data row (dynamic row count).
+    """
+    all_vals = ws.get_all_values()
+    title_row_0 = None
+    for i, row in enumerate(all_vals):
+        if row and str(row[0]).strip() == title:
+            title_row_0 = i
+            break
+    if title_row_0 is None:
+        print(f"    [WARN] Section '{title}' not found in Conversion sheet")
+        return None
+    header_row_0 = title_row_0 + 1
+    if header_row_0 >= len(all_vals):
+        return None
+    header = list(all_vals[header_row_0])
+    while header and not str(header[-1]).strip():
+        header.pop()
+    if len(header) < 3:
+        print(f"    [WARN] Header row for '{title}' too short")
+        return None
+    num_cols = len(header)
+    last_col_name = str(header[-1]).strip().lower()
+    if last_col_name != "average":
+        print(f"    [WARN] Last column expected 'Average', got '{header[-1]}' — using last column anyway")
+    # Columns: 1 = name, 2..num_cols-1 = dates, num_cols = Average
+    start_date_col = max(2, num_cols - 7)
+    end_col = num_cols
+    last_row_0 = _find_last_row_conversion_block(all_vals, title_row_0)
+    header_row_1based = header_row_0 + 1
+    last_row_1based = last_row_0 + 1
+    sl = _col_index_to_letter(start_date_col)
+    el = _col_index_to_letter(end_col)
+    rh, lr = header_row_1based, last_row_1based
+    left = f"A{rh}:A{lr}"
+    right = f"{sl}{rh}:{el}{lr}"
+    n_date_cols = end_col - start_date_col  # includes Average
+    print(f"    {title}: merged {left} + {right} ({n_date_cols} cols: last 7 days + Average)")
+    return [left, right]
+
+
 def _send_conversion_sheets_to_whatsapp(spreadsheet_id: str) -> None:
     """Send Conversion-related sheets (Conversion, Delivered, UN-DEL > 3 Attempts, AGEING) to WhatsApp."""
     try:
@@ -627,16 +694,14 @@ def _send_conversion_sheets_to_whatsapp(spreadsheet_id: str) -> None:
         sh = gc.open_by_key(spreadsheet_id)
         print("-" * 40)
         print("  Sending Conversion sheets to WhatsApp...")
-        # Conversion: 3 tables (All, COD, FAD)
+        # Conversion: 3 tables (All, COD, FAD) — dynamic columns: last 7 days + Average, dynamic rows
         try:
             conv_ws = sh.worksheet(WORKSHEET_NAME)
-            conv_tables = [
-                (["A2:A8", "J2:Q8"], "Conversion (All)"),
-                (["A11:A17", "J11:Q17"], "Conversion (COD)"),
-                (["A20:A26", "J20:Q26"], "FAD"),
-            ]
-            for ranges, caption in conv_tables:
-                print(f"    {caption}...")
+            for caption in ("Conversion (All)", "Conversion (COD)", "FAD"):
+                ranges = _conversion_whatsapp_merged_ranges(conv_ws, caption)
+                if not ranges:
+                    continue
+                print(f"    Sending {caption}...")
                 send_sheet_merged_ranges_to_whatsapp(conv_ws, ranges=ranges, caption=caption)
         except Exception as e:
             print(f"    Conversion skipped: {e}")
