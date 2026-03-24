@@ -1,0 +1,56 @@
+# Daily 12:00 PM IST = 06:30 UTC
+name: Meesho Conversion Report
+
+on:
+  schedule:
+    - cron: '30 6 * * *'
+  workflow_dispatch:
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Setup Chrome for WhatsApp image conversion
+        id: chrome
+        uses: browser-actions/setup-chrome@v2
+        with:
+          install-chromedriver: true
+          install-dependencies: true
+
+      - name: Create service account key
+        env:
+          SERVICE_ACCOUNT_JSON: ${{ secrets.SERVICE_ACCOUNT_JSON }}
+        run: |
+          echo "$SERVICE_ACCOUNT_JSON" > service_account_key.json
+          if [ ! -s service_account_key.json ] || [ "$SERVICE_ACCOUNT_JSON" = "{}" ]; then
+            echo "ERROR: SERVICE_ACCOUNT_JSON secret missing or empty"
+            exit 1
+          fi
+
+      - name: Run Meesho conversion report
+        env:
+          MEESHO_DRS_DRIVE_FOLDER_ID: ${{ secrets.MEESHO_DRS_DRIVE_FOLDER_ID }}
+          WHAPI_TOKEN: ${{ secrets.WHAPI_TOKEN }}
+          WHATSAPP_PHONE: ${{ secrets.WHATSAPP_PHONE }}
+          CHROME_BIN: ${{ steps.chrome.outputs.chrome-path }}
+          CHROMEDRIVER: ${{ steps.chrome.outputs.chromedriver-path }}
+          HTML_TO_IMAGE_SERVICE_URL: ${{ secrets.HTML_TO_IMAGE_SERVICE_URL }}
+        run: python meesho_conversion_report.py --sheet
+
+      - name: Cleanup
+        if: always()
+        run: rm -f service_account_key.json
