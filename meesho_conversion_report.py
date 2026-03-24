@@ -701,7 +701,6 @@ def _send_conversion_sheets_to_whatsapp(spreadsheet_id: str) -> None:
                 ranges = _conversion_whatsapp_merged_ranges(conv_ws, caption)
                 if not ranges:
                     continue
-                print(f"    Sending {caption}...")
                 send_sheet_merged_ranges_to_whatsapp(conv_ws, ranges=ranges, caption=caption)
         except Exception as e:
             print(f"    Conversion skipped: {e}")
